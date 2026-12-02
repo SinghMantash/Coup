@@ -25,7 +25,7 @@ Multiplayer **Coup** card game: Node/Express + Socket.IO server, React 19 + Vite
 - Game errors are thrown with `this.assert(cond, msg)`; `index.js` catches them and returns `{ error }` in the ack. Use this pattern for new validation.
 - **Phases**: `lobby → action → response → blockResponse → lose → exchange → over`. `requestLose(pid, next)` takes a continuation name (`endTurn` | `resolveAction` | `afterChallenge`) that `proceed()` runs after the card is lost. Add new continuations there.
 - Challenge and block flow: an action may be challenged (if it claims a character) and/or blocked; the actor may then challenge the block. `action.challengeUsed` prevents a second challenge round after a failed challenge.
-- **Response timer**: `response` and `blockResponse` run a 15s server timer (`startTimer`/`expire` in `Game`, `onChange` triggers a broadcast). When everyone has allowed, it shortens to a 3s grace. Players who allowed can still challenge/block until it ends; expiry counts as "allow". `view()` sends `timeLeft` (ms), not a timestamp, to avoid clock skew.
+- **No timers**: `response` waits until every eligible player has allowed, challenged or blocked. The client asks for confirmation before a bluff (claiming a character you don't hold) and before any challenge.
 - **Challenge result**: `announce()` sets `game.event` (`bluff` | `honest`, winner, loser, char); the client plays an overlay when `event.id` changes.
 - **Reconnection**: the client stores `coup:<code>` → `playerId` and `coup:name` in `localStorage`. `join` with a known `playerId` re-attaches the player to the game. Disconnecting in the lobby removes the player; mid-game it only marks them `connected: false`.
 

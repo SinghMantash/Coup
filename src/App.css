@@ -147,15 +147,6 @@ button:active:not(:disabled) { transform: scale(.96); }
 }
 @media (min-width: 701px) { .fab { top: 12px; bottom: auto; left: auto; right: 12px; } }
 
-/* ---------- countdown ---------- */
-.countdown { display: flex; align-items: center; gap: 10px; margin-top: 6px; color: #f1c40f; }
-.countdown .bar { flex: 1; height: 8px; background: #ffffff22; border-radius: 99px; overflow: hidden; }
-.countdown .bar div { height: 100%; background: #f1c40f; border-radius: 99px; transition: width .1s linear; }
-.countdown.low { color: #ff6b5b; }
-.countdown.low .bar div { background: #ff6b5b; }
-.countdown.low b { animation: pulseText .6s infinite; }
-@keyframes pulseText { 50% { transform: scale(1.25); } }
-
 /* ---------- challenge result overlay ---------- */
 .result { position: fixed; inset: 0; z-index: 95; display: flex; align-items: center; justify-content: center; pointer-events: none; animation: resultBg 3s forwards; overflow: hidden; }
 .result.win { background: radial-gradient(circle, #1e8f4fcc, #000a); }
@@ -177,3 +168,7 @@ button:active:not(:disabled) { transform: scale(.96); }
 .result-sub { font-size: 18px; font-weight: 700; line-height: 1.5; animation: slideIn .5s .5s backwards; }
 .spark { position: absolute; bottom: -30px; font-size: 28px; animation: rise 2.4s ease-out forwards; }
 @keyframes rise { to { transform: translateY(-110vh) rotate(60deg); opacity: 0; } }
+
+.modal.confirm { max-width: 380px; text-align: center; }
+.modal.confirm .row { justify-content: center; }
+.modal.confirm button { min-height: 46px; padding: 0 20px; }

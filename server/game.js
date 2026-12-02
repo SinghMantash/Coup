@@ -14,8 +14,6 @@ export const ACTIONS = {
 
 const MIN_PLAYERS = 2
 const MAX_PLAYERS = 6
-export const RESPONSE_MS = 15000 // window to challenge / block
-const GRACE_MS = 3000 // short window left once everyone has allowed
 
 const shuffle = (arr) => {
   for (let i = arr.length - 1; i > 0; i--) {
@@ -33,15 +31,11 @@ export class Game {
     this.code = code
     this.players = []
     this.hostId = null
-    this.timer = null
-    this.deadline = null
-    this.onChange = null // set by the server: called after a timer-driven change
     this.eventSeq = 0
     this.reset()
   }
 
   reset() {
-    this.clearTimer()
     this.event = null
     this.phase = 'lobby' // lobby | action | response | blockResponse | lose | exchange | over
     this.deck = []
@@ -74,34 +68,6 @@ export class Game {
     if (!cond) throw new Error(msg)
   }
 
-  startTimer(ms) {
-    this.clearTimer()
-    this.deadline = Date.now() + ms
-    this.timer = setTimeout(() => {
-      this.timer = null
-      this.deadline = null
-      try {
-        this.expire()
-      } catch {
-        /* state moved on */
-      }
-      this.touched = Date.now()
-      this.onChange?.()
-    }, ms)
-  }
-  clearTimer() {
-    clearTimeout(this.timer)
-    this.timer = null
-    this.deadline = null
-  }
-  // timer ran out: everyone who did nothing counts as "allow"
-  expire() {
-    if (this.phase === 'response') this.resolveAction()
-    else if (this.phase === 'blockResponse') {
-      this.say(`${this.name(this.action.actor)} accepts the block`)
-      this.endTurn()
-    }
-  }
   announce(kind, winner, loser, char) {
     this.event = { id: ++this.eventSeq, kind, winner, loser, char } // kind: bluff | honest
   }
@@ -209,17 +175,15 @@ export class Game {
     this.responded = new Set()
     if (!this.waiting.length) return this.resolveAction()
     this.phase = 'response'
-    this.startTimer(RESPONSE_MS)
   }
 
   respond(pid, { kind, char }) {
     if (this.phase === 'response') {
-      this.assert(this.waiting.includes(pid), 'Nothing to respond to')
+      this.assert(this.waiting.includes(pid) && !this.responded.has(pid), 'Nothing to respond to')
       const opts = this.optionsFor(pid)
       if (kind === 'pass') {
         this.responded.add(pid)
-        // everyone allowed: keep a short grace window so decisions can still be changed
-        if (this.waiting.every((id) => this.responded.has(id)) && this.deadline - Date.now() > GRACE_MS) this.startTimer(GRACE_MS)
+        if (this.waiting.every((id) => this.responded.has(id))) this.resolveAction()
       } else if (kind === 'challenge') {
         this.assert(opts.canChallenge, 'Cannot challenge this')
         this.challengeAction(pid)
@@ -229,7 +193,6 @@ export class Game {
         this.action.blockChar = char
         this.say(`${this.name(pid)} blocks with ${char.toUpperCase()}`)
         this.phase = 'blockResponse'
-        this.startTimer(RESPONSE_MS)
       } else this.assert(false, 'Bad response')
     } else if (this.phase === 'blockResponse') {
       this.assert(pid === this.action.actor, 'Only the acting player can respond to a block')
@@ -251,7 +214,6 @@ export class Game {
     const a = this.action
     const def = ACTIONS[a.type]
     const actor = this.get(a.actor)
-    this.clearTimer()
     this.say(`${this.name(challenger)} challenges ${actor.name}!`)
     const card = hidden(actor).find((c) => c.char === def.char)
     if (card) {
@@ -271,7 +233,6 @@ export class Game {
   challengeBlock(challenger) {
     const a = this.action
     const blocker = this.get(a.blocker)
-    this.clearTimer()
     this.say(`${this.name(challenger)} challenges ${blocker.name}'s block!`)
     const card = hidden(blocker).find((c) => c.char === a.blockChar)
     if (card) {
@@ -320,7 +281,6 @@ export class Game {
 
   // ---------- resolution ----------
   resolveAction() {
-    this.clearTimer()
     const a = this.action
     const actor = this.get(a.actor)
     const target = a.target ? this.get(a.target) : null
@@ -377,7 +337,6 @@ export class Game {
   checkWin() {
     const alive = this.players.filter(isAlive)
     if (alive.length > 1) return false
-    this.clearTimer()
     this.phase = 'over'
     this.winner = alive[0]?.id ?? null
     this.say(`🏆 ${alive[0]?.name} wins!`)
@@ -385,7 +344,6 @@ export class Game {
   }
 
   endTurn() {
-    this.clearTimer()
     if (this.checkWin()) return
     do {
       this.turn = (this.turn + 1) % this.players.length
@@ -418,8 +376,7 @@ export class Game {
       })),
       action: a && { type: a.type, actor: a.actor, target: a.target, blocker: a.blocker, blockChar: a.blockChar },
       waitingFor,
-      myOptions: this.phase === 'response' && this.waiting.includes(pid) ? { ...this.optionsFor(pid), passed: this.responded.has(pid) } : null,
-      timeLeft: this.deadline ? Math.max(0, this.deadline - Date.now()) : null,
+      myOptions: this.phase === 'response' && waitingFor.includes(pid) ? this.optionsFor(pid) : null,
       event: this.event,
       iAmBlocked: this.phase === 'blockResponse' && a.actor === pid,
       losing: this.phase === 'lose' ? this.lose.player : null,

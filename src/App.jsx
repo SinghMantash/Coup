@@ -7,10 +7,10 @@ const ACTIONS = [
   { type: 'income', label: 'Income +1', info: 'Safe' },
   { type: 'foreignAid', label: 'Foreign Aid +2', info: 'Duke can block' },
   { type: 'coup', label: 'Coup (7)', info: 'Target loses a card', target: true, cost: 7 },
-  { type: 'tax', label: 'Tax +3', info: 'Duke' },
-  { type: 'assassinate', label: 'Assassinate (3)', info: 'Assassin · Contessa blocks', target: true, cost: 3 },
-  { type: 'steal', label: 'Steal 2', info: 'Captain · Captain/Ambassador blocks', target: true },
-  { type: 'exchange', label: 'Exchange', info: 'Ambassador' },
+  { type: 'tax', char: 'duke', label: 'Tax +3', info: 'Duke' },
+  { type: 'assassinate', char: 'assassin', label: 'Assassinate (3)', info: 'Assassin · Contessa blocks', target: true, cost: 3 },
+  { type: 'steal', char: 'captain', label: 'Steal 2', info: 'Captain · Captain/Ambassador blocks', target: true },
+  { type: 'exchange', char: 'ambassador', label: 'Exchange', info: 'Ambassador' },
 ]
 
 const upper = (s) => s?.toUpperCase()
@@ -153,25 +153,6 @@ function Lobby({ s }) {
   )
 }
 
-function Countdown({ s }) {
-  const [, tick] = useState(0)
-  const active = s.timeLeft != null
-  useEffect(() => {
-    if (!active) return
-    const t = setInterval(() => tick((n) => n + 1), 100)
-    return () => clearInterval(t)
-  }, [active])
-  if (!active) return null
-  const left = Math.max(0, s.timeLeft - (Date.now() - s.recvAt))
-  const pct = Math.min(100, (left / 15000) * 100)
-  return (
-    <div className={`countdown ${left < 5000 ? 'low' : ''}`}>
-      <div className="bar"><div style={{ width: `${pct}%` }} /></div>
-      <b>⏱ {Math.ceil(left / 1000)}s</b>
-    </div>
-  )
-}
-
 function ChallengeResult({ s }) {
   const ev = s.event
   const seen = useRef(ev?.id) // don't replay an old result on (re)mount
@@ -214,6 +195,7 @@ function Game({ s }) {
   const [err, setErr] = useState('')
   const [target, setTarget] = useState(null)
   const [keep, setKeep] = useState([])
+  const [confirm, setConfirm] = useState(null)
   const send = (ev, data) => emit(ev, data).then(() => setErr('')).catch((e) => setErr(e.message))
 
   const me = s.players.find((p) => p.id === s.you)
@@ -221,6 +203,11 @@ function Game({ s }) {
   const myTurn = s.phase === 'action' && s.turn === s.you
   const a = s.action
   const hiddenCount = me.cards.filter((c) => !c.revealed).length
+  const ask = (claim, go) =>
+    setConfirm({ title: '⚔️ Challenge?', yes: 'Yes, challenge', go, body: <>{claim}. If they really have it, <b>you lose a card</b>. If they're bluffing, they do.</> })
+  // claiming a character you don't hold is a bluff: ask for confirmation first
+  const guard = (char, what, go) =>
+    !char || me.cards.some((c) => !c.revealed && c.char === char) ? go() : setConfirm({ title: '🤥 Bluff?', yes: 'Yes, bluff', go, body: <>You don't have <b>{upper(char)}</b>. <b>{what}</b> would be a bluff — if someone challenges, you lose a card.</> })
 
   useEffect(() => { setKeep([]); setTarget(null) }, [s.phase, s.turn])
 
@@ -268,7 +255,6 @@ function Game({ s }) {
       <div className="card-box status" data-bank>
         <h3>{status}</h3>
         <span className="muted">Room {s.code} · Deck {s.deckCount}</span>
-        <Countdown s={s} />
       </div>
 
       <div className="players" style={{ gridTemplateColumns: `repeat(${s.players.length <= 2 ? s.players.length : s.players.length === 4 ? 2 : 3}, 1fr)` }}>
@@ -290,6 +276,19 @@ function Game({ s }) {
         <Log lines={s.log} />
       </div>
 
+      {confirm && (
+        <div className="modal-bg" onClick={() => setConfirm(null)}>
+          <div className="modal confirm" onClick={(e) => e.stopPropagation()}>
+            <h2>{confirm.title}</h2>
+            <p>{confirm.body}</p>
+            <div className="row">
+              <button className="danger" onClick={() => { const go = confirm.go; setConfirm(null); go() }}>{confirm.yes}</button>
+              <button onClick={() => setConfirm(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ----- my controls: pinned to the bottom of the screen ----- */}
       {(myTurn || (s.phase === 'response' && s.myOptions) || (s.phase === 'blockResponse' && s.iAmBlocked) ||
         (s.phase === 'lose' && s.losing === s.you) || s.exchangePool || s.phase === 'over') && (
@@ -306,7 +305,7 @@ function Game({ s }) {
                 {ACTIONS.map((x) => {
                   const off = (mustCoup && x.type !== 'coup') || me.coins < (x.cost ?? 0) || (x.target && !tgt)
                   return (
-                    <button key={x.type} disabled={off} onClick={() => send('act', { type: x.type, target: tgt })}>
+                    <button key={x.type} disabled={off} onClick={() => guard(x.char, x.label, () => send('act', { type: x.type, target: tgt }))}>
                       {x.label}<small>{x.target && !tgt ? 'pick a target' : x.info}</small>
                     </button>
                   )
@@ -318,12 +317,11 @@ function Game({ s }) {
           {s.phase === 'response' && a && s.myOptions && (
             <>
               <h3>{nm(a.actor)}: {a.type}{a.target ? ` → ${nm(a.target)}` : ''}</h3>
-              {s.myOptions.passed && <div className="muted" style={{ marginBottom: 8 }}>You allowed it — you can still change your mind until the timer ends.</div>}
               <div className="actions">
-                <button className={s.myOptions.passed ? 'primary' : ''} disabled={s.myOptions.passed} onClick={() => send('respond', { kind: 'pass' })}>{s.myOptions.passed ? '✅ Allowed' : '✅ Allow'}</button>
-                {s.myOptions.canChallenge && <button className="danger" onClick={() => send('respond', { kind: 'challenge' })}>⚔️ Challenge</button>}
+                <button onClick={() => send('respond', { kind: 'pass' })}>✅ Allow</button>
+                {s.myOptions.canChallenge && <button className="danger" onClick={() => ask(`${nm(a.actor)} claims ${upper(ACTIONS.find((x) => x.type === a.type)?.char)}`, () => send('respond', { kind: 'challenge' }))}>⚔️ Challenge</button>}
                 {s.myOptions.blockChars.map((c) => (
-                  <button key={c} className="primary" onClick={() => send('respond', { kind: 'block', char: c })}>🛡️ Block with {upper(c)}</button>
+                  <button key={c} className="primary" onClick={() => guard(c, `Block with ${upper(c)}`, () => send('respond', { kind: 'block', char: c }))}>🛡️ Block with {upper(c)}</button>
                 ))}
               </div>
             </>
@@ -334,7 +332,7 @@ function Game({ s }) {
               <h3>{nm(a.blocker)} blocks with {upper(a.blockChar)}</h3>
               <div className="actions">
                 <button onClick={() => send('respond', { kind: 'pass' })}>Accept block</button>
-                <button className="danger" onClick={() => send('respond', { kind: 'challenge' })}>⚔️ Challenge block</button>
+                <button className="danger" onClick={() => ask(`${nm(a.blocker)} claims ${upper(a.blockChar)}`, () => send('respond', { kind: 'challenge' }))}>⚔️ Challenge block</button>
               </div>
             </>
           )}
@@ -405,7 +403,7 @@ export default function App() {
   const [session, setSession] = useState(null) // {code, playerId}
 
   useEffect(() => {
-    const onState = (s) => setState({ ...s, recvAt: Date.now() })
+    const onState = (s) => setState(s)
     const onConn = () => setConnected(true)
     const onDisc = () => setConnected(false)
     socket.on('state', onState)

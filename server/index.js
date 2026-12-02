@@ -43,7 +43,6 @@ io.on('connection', (socket) => {
   socket.on('create', ({ name }, ack) => {
     try {
       const game = new Game(newCode())
-      game.onChange = () => broadcast(game)
       rooms.set(game.code, game)
       const p = game.addPlayer(name)
       attach(game, p)
