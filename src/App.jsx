@@ -15,6 +15,35 @@ const ACTIONS = [
 
 const upper = (s) => s?.toUpperCase()
 
+function flyCoins(from, to, n) {
+  if (!from || !to) return
+  const a = from.getBoundingClientRect()
+  const b = to.getBoundingClientRect()
+  const sx = a.left + a.width / 2, sy = a.top + a.height / 2
+  const ex = b.left + b.width / 2, ey = b.top + b.height / 2
+  for (let i = 0; i < Math.min(n, 6); i++) {
+    const el = document.createElement('div')
+    el.className = 'fly-coin'
+    el.textContent = '🪙'
+    document.body.appendChild(el)
+    const jx = (Math.random() - 0.5) * 24, jy = (Math.random() - 0.5) * 24
+    const mx = (sx + ex) / 2 + jx, my = Math.min(sy, ey) - 40 + jy
+    const anim = el.animate(
+      [
+        { transform: `translate(${sx}px,${sy}px) scale(.5)`, opacity: 0 },
+        { transform: `translate(${sx + jx}px,${sy + jy}px) scale(1.3)`, opacity: 1, offset: 0.15 },
+        { transform: `translate(${mx}px,${my}px) scale(1.2)`, opacity: 1, offset: 0.55 },
+        { transform: `translate(${ex}px,${ey}px) scale(.9)`, opacity: 1, offset: 0.92 },
+        { transform: `translate(${ex}px,${ey}px) scale(.4)`, opacity: 0 },
+      ],
+      { duration: 1000, delay: i * 120, easing: 'ease-in-out', fill: 'backwards' },
+    )
+    anim.onfinish = () => el.remove()
+  }
+}
+const coinEl = (id) => document.querySelector(`[data-pid="${id}"] .coins`)
+const bankEl = () => document.querySelector('[data-bank]')
+
 function Landing({ roomFromUrl, onEnter }) {
   const [name, setName] = useState(localStorage.getItem('coup:name') || '')
   const [code, setCode] = useState(roomFromUrl || '')
@@ -66,7 +95,7 @@ function Rules() {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button className="fab" onClick={() => setOpen(true)}>📜 How to play</button>
+      <button className="fab" aria-label="How to play" onClick={() => setOpen(true)}>📜<span> How to play</span></button>
       {open && (
         <div className="modal-bg" onClick={() => setOpen(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -114,12 +143,69 @@ function Lobby({ s }) {
       </div>
       {err && <div className="err">{err}</div>}
       {host ? (
-        <button className="primary" disabled={s.players.length < 3} onClick={() => emit('start').catch((e) => setErr(e.message))}>
-          {s.players.length < 3 ? 'Need 3+ players' : 'Start game'}
+        <button className="primary" disabled={s.players.length < 2} onClick={() => emit('start').catch((e) => setErr(e.message))}>
+          {s.players.length < 2 ? 'Need 2+ players' : 'Start game'}
         </button>
       ) : (
         <div className="muted">Waiting for the host to start…</div>
       )}
+    </div>
+  )
+}
+
+function Countdown({ s }) {
+  const [, tick] = useState(0)
+  const active = s.timeLeft != null
+  useEffect(() => {
+    if (!active) return
+    const t = setInterval(() => tick((n) => n + 1), 100)
+    return () => clearInterval(t)
+  }, [active])
+  if (!active) return null
+  const left = Math.max(0, s.timeLeft - (Date.now() - s.recvAt))
+  const pct = Math.min(100, (left / 15000) * 100)
+  return (
+    <div className={`countdown ${left < 5000 ? 'low' : ''}`}>
+      <div className="bar"><div style={{ width: `${pct}%` }} /></div>
+      <b>⏱ {Math.ceil(left / 1000)}s</b>
+    </div>
+  )
+}
+
+function ChallengeResult({ s }) {
+  const ev = s.event
+  const seen = useRef(ev?.id) // don't replay an old result on (re)mount
+  const [shown, setShown] = useState(null)
+  useEffect(() => {
+    if (!ev || ev.id === seen.current) return
+    seen.current = ev.id
+    setShown(ev)
+    const t = setTimeout(() => setShown(null), 3000)
+    return () => clearTimeout(t)
+  }, [ev])
+  if (!shown) return null
+  const nm = (id) => s.players.find((p) => p.id === id)?.name
+  const bluff = shown.kind === 'bluff'
+  const mine = shown.winner === s.you ? 'win' : shown.loser === s.you ? 'lose' : 'watch'
+  const claimer = bluff ? shown.loser : shown.winner
+  return (
+    <div className={`result ${mine} ${bluff ? 'bluff' : 'honest'}`} key={shown.id}>
+      <div className="result-inner">
+        <div className="result-title">
+          {mine === 'win' ? '🏆 YOU WON!' : mine === 'lose' ? '💀 YOU LOST!' : bluff ? '🤥 BLUFF CAUGHT!' : '🛡️ CHALLENGE FAILED!'}
+        </div>
+        <div className="result-card">
+          {bluff ? <Card c={{ char: shown.char, revealed: true }} size="lg" /> : <Card c={{ char: shown.char }} size="lg" />}
+        </div>
+        <div className="result-sub">
+          {bluff ? `${nm(claimer)} had no ${upper(shown.char)}` : `${nm(claimer)} really had ${upper(shown.char)}`}
+          <br />
+          {nm(shown.loser)} loses an influence
+        </div>
+      </div>
+      {Array.from({ length: 14 }, (_, i) => (
+        <span key={i} className="spark" style={{ left: `${(i * 53) % 100}%`, animationDelay: `${(i % 7) * 0.1}s` }}>{mine === 'lose' ? '💥' : mine === 'win' ? '✨' : '❔'}</span>
+      ))}
     </div>
   )
 }
@@ -138,6 +224,26 @@ function Game({ s }) {
 
   useEffect(() => { setKeep([]); setTarget(null) }, [s.phase, s.turn])
 
+  // coin flight animation: diff coins between consecutive states
+  const prevCoins = useRef(null)
+  useEffect(() => {
+    const now = Object.fromEntries(s.players.map((p) => [p.id, p.coins]))
+    const old = prevCoins.current
+    prevCoins.current = now
+    if (!old) return
+    const gain = [], loss = []
+    for (const p of s.players) {
+      const d = now[p.id] - (old[p.id] ?? now[p.id])
+      if (d > 0) gain.push([p.id, d])
+      else if (d < 0) loss.push([p.id, -d])
+    }
+    if (gain.length === 1 && loss.length === 1) flyCoins(coinEl(loss[0][0]), coinEl(gain[0][0]), Math.min(gain[0][1], loss[0][1]))
+    else {
+      for (const [id, n] of loss) flyCoins(coinEl(id), bankEl(), n)
+      for (const [id, n] of gain) flyCoins(bankEl(), coinEl(id), n)
+    }
+  }, [s.players])
+
   const status = (() => {
     if (s.phase === 'over') return `🏆 ${nm(s.winner)} wins!`
     const who = s.waitingFor.map(nm).join(', ')
@@ -151,20 +257,23 @@ function Game({ s }) {
   const lastEvent = [...s.log].reverse().find((l) => !l.startsWith('—'))
   const mustCoup = myTurn && me.coins >= 10
   const enemies = s.players.filter((p) => p.id !== s.you && p.alive)
+  const tgt = target ?? (enemies.length === 1 ? enemies[0].id : null)
 
   return (
     <>
       {err && <div className="err">{err}</div>}
       {s.phase === 'over' && <Confetti />}
+      <ChallengeResult s={s} />
       {lastEvent && <div className="banner" key={s.log.length}>{logIcon(lastEvent)} {lastEvent}</div>}
-      <div className="card-box status">
+      <div className="card-box status" data-bank>
         <h3>{status}</h3>
         <span className="muted">Room {s.code} · Deck {s.deckCount}</span>
+        <Countdown s={s} />
       </div>
 
       <div className="players" style={{ gridTemplateColumns: `repeat(${s.players.length <= 2 ? s.players.length : s.players.length === 4 ? 2 : 3}, 1fr)` }}>
         {s.players.map((p) => (
-          <div key={p.id} className={`player ${p.id === s.you ? 'me' : ''} ${s.turn === p.id ? 'turn' : ''} ${s.waitingFor.includes(p.id) ? 'waiting' : ''} ${p.alive ? '' : 'dead'}`}>
+          <div key={p.id} data-pid={p.id} className={`player ${p.id === s.you ? 'me' : ''} ${s.turn === p.id ? 'turn' : ''} ${s.waitingFor.includes(p.id) ? 'waiting' : ''} ${p.alive ? '' : 'dead'}`}>
             {s.turn === p.id && s.phase !== 'over' && <div className="turn-tag">▶ TURN</div>}
             <div className="nm">
               <span>{p.id === s.hostId ? '👑 ' : ''}{p.name}{p.id === s.you && ' (you)'}{!p.connected && ' 📴'}</span>
@@ -176,88 +285,89 @@ function Game({ s }) {
         ))}
       </div>
 
-      {/* ----- my controls ----- */}
-      {myTurn && (
-        <div className="card-box">
-          <h3>Choose action</h3>
-          <div className="row" style={{ marginBottom: 10 }}>
-            {ACTIONS.map((x) => {
-              const off = (mustCoup && x.type !== 'coup') || me.coins < (x.cost ?? 0) || (x.target && !target)
-              return (
-                <button key={x.type} disabled={off} title={x.info} onClick={() => send('act', { type: x.type, target })}>
-                  {x.label}
-                </button>
-              )
-            })}
-          </div>
-          <div className="muted">Target (for Coup / Assassinate / Steal):</div>
-          <div className="row">
-            {enemies.map((p) => (
-              <button key={p.id} className={target === p.id ? 'primary' : ''} onClick={() => setTarget(p.id)}>{p.name}</button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {s.phase === 'response' && a && (
-        <div className="card-box">
-          <h3>{nm(a.actor)}: {a.type}{a.target ? ` → ${nm(a.target)}` : ''}</h3>
-          {s.myOptions ? (
-            <div className="row">
-              <button onClick={() => send('respond', { kind: 'pass' })}>Allow</button>
-              {s.myOptions.canChallenge && <button className="danger" onClick={() => send('respond', { kind: 'challenge' })}>Challenge</button>}
-              {s.myOptions.blockChars.map((c) => (
-                <button key={c} className="primary" onClick={() => send('respond', { kind: 'block', char: c })}>Block with {upper(c)}</button>
-              ))}
-            </div>
-          ) : (
-            <div className="muted">{s.waitingFor.length ? 'Waiting for others…' : ''}</div>
-          )}
-        </div>
-      )}
-
-      {s.phase === 'blockResponse' && s.iAmBlocked && (
-        <div className="card-box">
-          <h3>{nm(a.blocker)} blocks with {upper(a.blockChar)}</h3>
-          <div className="row">
-            <button onClick={() => send('respond', { kind: 'pass' })}>Accept block</button>
-            <button className="danger" onClick={() => send('respond', { kind: 'challenge' })}>Challenge block</button>
-          </div>
-        </div>
-      )}
-
-      {s.phase === 'lose' && s.losing === s.you && (
-        <div className="card-box">
-          <h3>Choose a card to lose</h3>
-          <div className="cards">
-            {me.cards.map((c, i) => !c.revealed && <Card key={i} c={c} size="lg" onClick={() => send('lose', { index: i })} />)}
-          </div>
-        </div>
-      )}
-
-      {s.exchangePool && (
-        <div className="card-box">
-          <h3>Keep {hiddenCount} card{hiddenCount > 1 ? 's' : ''}</h3>
-          <div className="cards">
-            {s.exchangePool.map((c, i) => (
-              <Card key={i} c={{ char: c }} size="lg" sel={keep.includes(i)}
-                onClick={() => setKeep((k) => (k.includes(i) ? k.filter((x) => x !== i) : [...k, i]))} />
-            ))}
-          </div>
-          <button className="primary" style={{ marginTop: 10 }} disabled={keep.length !== hiddenCount} onClick={() => send('exchange', { keep })}>Confirm</button>
-        </div>
-      )}
-
-      {s.phase === 'over' && (
-        s.hostId === s.you
-          ? <button className="primary" onClick={() => send('rematch')}>Back to lobby</button>
-          : <div className="muted">Waiting for host to start a rematch…</div>
-      )}
-
       <div className="card-box">
         <h3>🎙️ Play-by-play</h3>
         <Log lines={s.log} />
       </div>
+
+      {/* ----- my controls: pinned to the bottom of the screen ----- */}
+      {(myTurn || (s.phase === 'response' && s.myOptions) || (s.phase === 'blockResponse' && s.iAmBlocked) ||
+        (s.phase === 'lose' && s.losing === s.you) || s.exchangePool || s.phase === 'over') && (
+        <div className="dock">
+          {myTurn && (
+            <>
+              <h3>Your turn{mustCoup ? ' — you must Coup!' : ''}</h3>
+              <div className="targets">
+                {enemies.map((p) => (
+                  <button key={p.id} className={tgt === p.id ? 'primary' : ''} onClick={() => setTarget(p.id)}>🎯 {p.name}</button>
+                ))}
+              </div>
+              <div className="actions">
+                {ACTIONS.map((x) => {
+                  const off = (mustCoup && x.type !== 'coup') || me.coins < (x.cost ?? 0) || (x.target && !tgt)
+                  return (
+                    <button key={x.type} disabled={off} onClick={() => send('act', { type: x.type, target: tgt })}>
+                      {x.label}<small>{x.target && !tgt ? 'pick a target' : x.info}</small>
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          )}
+
+          {s.phase === 'response' && a && s.myOptions && (
+            <>
+              <h3>{nm(a.actor)}: {a.type}{a.target ? ` → ${nm(a.target)}` : ''}</h3>
+              {s.myOptions.passed && <div className="muted" style={{ marginBottom: 8 }}>You allowed it — you can still change your mind until the timer ends.</div>}
+              <div className="actions">
+                <button className={s.myOptions.passed ? 'primary' : ''} disabled={s.myOptions.passed} onClick={() => send('respond', { kind: 'pass' })}>{s.myOptions.passed ? '✅ Allowed' : '✅ Allow'}</button>
+                {s.myOptions.canChallenge && <button className="danger" onClick={() => send('respond', { kind: 'challenge' })}>⚔️ Challenge</button>}
+                {s.myOptions.blockChars.map((c) => (
+                  <button key={c} className="primary" onClick={() => send('respond', { kind: 'block', char: c })}>🛡️ Block with {upper(c)}</button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {s.phase === 'blockResponse' && s.iAmBlocked && (
+            <>
+              <h3>{nm(a.blocker)} blocks with {upper(a.blockChar)}</h3>
+              <div className="actions">
+                <button onClick={() => send('respond', { kind: 'pass' })}>Accept block</button>
+                <button className="danger" onClick={() => send('respond', { kind: 'challenge' })}>⚔️ Challenge block</button>
+              </div>
+            </>
+          )}
+
+          {s.phase === 'lose' && s.losing === s.you && (
+            <>
+              <h3>Tap a card to lose</h3>
+              <div className="cards pick">
+                {me.cards.map((c, i) => !c.revealed && <Card key={i} c={c} size="lg" onClick={() => send('lose', { index: i })} />)}
+              </div>
+            </>
+          )}
+
+          {s.exchangePool && (
+            <>
+              <h3>Keep {hiddenCount} card{hiddenCount > 1 ? 's' : ''} ({keep.length}/{hiddenCount})</h3>
+              <div className="cards pick">
+                {s.exchangePool.map((c, i) => (
+                  <Card key={i} c={{ char: c }} size="lg" sel={keep.includes(i)}
+                    onClick={() => setKeep((k) => (k.includes(i) ? k.filter((x) => x !== i) : [...k, i]))} />
+                ))}
+              </div>
+              <button className="primary wide" disabled={keep.length !== hiddenCount} onClick={() => send('exchange', { keep })}>Confirm</button>
+            </>
+          )}
+
+          {s.phase === 'over' && (
+            s.hostId === s.you
+              ? <button className="primary wide" onClick={() => send('rematch')}>Back to lobby</button>
+              : <div className="muted">Waiting for host to start a rematch…</div>
+          )}
+        </div>
+      )}
     </>
   )
 }
@@ -295,7 +405,7 @@ export default function App() {
   const [session, setSession] = useState(null) // {code, playerId}
 
   useEffect(() => {
-    const onState = (s) => setState(s)
+    const onState = (s) => setState({ ...s, recvAt: Date.now() })
     const onConn = () => setConnected(true)
     const onDisc = () => setConnected(false)
     socket.on('state', onState)

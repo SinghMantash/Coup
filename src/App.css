@@ -102,3 +102,78 @@ button:active:not(:disabled) { transform: scale(.96); }
 .confetti span { position: absolute; top: -40px; font-size: 28px; animation: fall 4s linear infinite; }
 @keyframes fall { to { transform: translateY(110vh) rotate(540deg); } }
 @media (max-width: 700px) { .players { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)) !important; } .gcard.md { --w: 96px; } }
+
+/* ---------- action dock (always visible at bottom) ---------- */
+.dock { position: sticky; bottom: 0; z-index: 30; margin: 0 -4px; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); background: #0b1f17f2; backdrop-filter: blur(8px); border: 2px solid #f1c40f; border-radius: 18px 18px 0 0; box-shadow: 0 -8px 24px #000a; animation: dockUp .3s ease-out; max-height: 60vh; overflow-y: auto; }
+@keyframes dockUp { from { transform: translateY(40px); opacity: 0; } }
+.dock h3 { font-size: 16px; margin-bottom: 8px; }
+.dock .targets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.dock .targets button { flex: 1 1 auto; min-height: 44px; }
+.dock .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.dock button { min-height: 46px; }
+.dock .actions button { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.2; }
+.dock .actions small { font-weight: 400; font-size: 11px; opacity: .75; }
+.dock .wide { width: 100%; margin-top: 10px; }
+.dock .cards.pick { justify-content: center; flex-wrap: wrap; }
+
+/* ---------- flying coins ---------- */
+.fly-coin { position: fixed; left: 0; top: 0; margin: -12px 0 0 -12px; font-size: 24px; z-index: 90; pointer-events: none; filter: drop-shadow(0 2px 3px #000a); }
+
+.status { position: sticky; top: 0; z-index: 35; padding-right: 60px; }
+
+/* ---------- mobile ---------- */
+@media (max-width: 700px) {
+  #root { padding: 10px; }
+  .status { padding: 8px 56px 8px 12px; margin-bottom: 10px; }
+  .status h3 { font-size: 15px; margin: 0; }
+  .banner { top: 64px; font-size: 14px; padding: 8px 16px; }
+  .players { grid-template-columns: repeat(2, 1fr) !important; gap: 10px; }
+  .player { min-height: 0; padding: 10px 6px; border-radius: 14px; }
+  .player .nm { font-size: 13px; flex-direction: column; gap: 4px; text-align: center; }
+  .player .cards { gap: 6px; margin: 8px 0 0; padding-top: 0; }
+  .gcard.md { --w: 66px; }
+  .gcard.md .csub { display: none; }
+  .gcard.lg { --w: 84px; }
+  .player.me { grid-column: 1 / -1; order: 99; }
+  .player.me .gcard.md { --w: 100px; }
+  .player.me .gcard.md .csub { display: block; }
+  .player.me .nm { flex-direction: row; font-size: 15px; }
+  .out { font-size: 22px; }
+  .fab { top: 8px; bottom: auto; right: 8px; left: auto; padding: 0; width: 42px; height: 42px; font-size: 20px; display: flex; align-items: center; justify-content: center; }
+  .fab span { display: none; }
+  .dock { margin: 0 -10px; border-radius: 16px 16px 0 0; }
+  .dock .actions { grid-template-columns: repeat(2, 1fr); }
+  .modal { padding: 16px; }
+}
+@media (min-width: 701px) { .fab { top: 12px; bottom: auto; left: auto; right: 12px; } }
+
+/* ---------- countdown ---------- */
+.countdown { display: flex; align-items: center; gap: 10px; margin-top: 6px; color: #f1c40f; }
+.countdown .bar { flex: 1; height: 8px; background: #ffffff22; border-radius: 99px; overflow: hidden; }
+.countdown .bar div { height: 100%; background: #f1c40f; border-radius: 99px; transition: width .1s linear; }
+.countdown.low { color: #ff6b5b; }
+.countdown.low .bar div { background: #ff6b5b; }
+.countdown.low b { animation: pulseText .6s infinite; }
+@keyframes pulseText { 50% { transform: scale(1.25); } }
+
+/* ---------- challenge result overlay ---------- */
+.result { position: fixed; inset: 0; z-index: 95; display: flex; align-items: center; justify-content: center; pointer-events: none; animation: resultBg 3s forwards; overflow: hidden; }
+.result.win { background: radial-gradient(circle, #1e8f4fcc, #000a); }
+.result.lose { background: radial-gradient(circle, #b32020cc, #000a); animation: resultBg 3s forwards, shakeScreen .6s; }
+.result.watch { background: #000a; }
+@keyframes resultBg { 0% { opacity: 0; } 10%, 85% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes shakeScreen { 20% { transform: translateX(-14px); } 40% { transform: translateX(12px); } 60% { transform: translateX(-8px); } 80% { transform: translateX(5px); } }
+.result-inner { text-align: center; padding: 20px; }
+.result-title { font-size: clamp(30px, 9vw, 56px); font-weight: 900; text-shadow: 0 4px 0 #000a; animation: slam .5s backwards; }
+.result.win .result-title { color: #ffe36b; animation: slam .5s backwards, glow 1s infinite alternate; }
+.result.lose .result-title { color: #ff8a80; }
+@keyframes glow { to { text-shadow: 0 0 24px #ffe36b; } }
+.result-card { display: flex; justify-content: center; margin: 14px 0; animation: flipIn .7s .2s backwards; }
+.result.bluff.lose .result-card, .result.bluff.watch .result-card { animation: flipIn .7s .2s backwards, drop 3s forwards; }
+.result.win .result-card { animation: flipIn .7s .2s backwards, bounceCard 1s .9s infinite; }
+@keyframes flipIn { from { transform: perspective(600px) rotateY(180deg) scale(.4); opacity: 0; } }
+@keyframes drop { 60% { transform: none; } 100% { transform: translateY(40px) rotate(-8deg); filter: grayscale(1); } }
+@keyframes bounceCard { 50% { transform: translateY(-14px) scale(1.06); } }
+.result-sub { font-size: 18px; font-weight: 700; line-height: 1.5; animation: slideIn .5s .5s backwards; }
+.spark { position: absolute; bottom: -30px; font-size: 28px; animation: rise 2.4s ease-out forwards; }
+@keyframes rise { to { transform: translateY(-110vh) rotate(60deg); opacity: 0; } }
